@@ -24,9 +24,8 @@ def fix_data(df, channels_used):
 
 def read_data_basic(data_input_file):
 
-    channels_used = ['tenure', 'MonthlyCharges', 'TotalCharges', 'TechSupport', 'Churn']
     # Load raw tabular data from a CSV file, here treat all channels for completeness
-    df_full = pd.read_csv(data_input_file)
+    df_full = pd.read_csv(data_input_file) # pandas.DataFrame
     channels_used = ['tenure', 'MonthlyCharges', 'TotalCharges', 'Churn']
     df = fix_data(df_full, channels_used)
 
@@ -38,7 +37,7 @@ def read_data_basic(data_input_file):
 
 def read_data_advanced(data_input_file):
 
-    df_full = pd.read_csv(data_input_file)
+    df_full = pd.read_csv(data_input_file) # pandas.DataFrame
 
     # Drop unique ID column (no predictive value)
     df = df_full.drop(columns=['customerID'])
@@ -144,14 +143,12 @@ def assess_performance(test_predictions, test_probabilities, y_test_tensor, df):
     # plt.legend(['test','GT'])
     # plt.show()
 
-def analyze_layers(model, layer_index):
-    # W1 shape: (16, 3), W2 shape: (1, 16)
-    # model.net[1] is the RELU layer
-    W1 = model.net[0].weight.detach().cpu().numpy()
-    W2 = model.net[layer_index].weight.detach().numpy().squeeze()
+def analyze_layers(model, feature_names):
+
+    W1 = model.net[0].weight.detach().cpu().numpy() # first linear layer
+    W2 = model.net[-1].weight.detach().cpu().numpy().squeeze() # output weights
 
     # Calculate average absolute importance per input feature
-    feature_names = ['tenure', 'MonthlyCharges', 'TotalCharges']
     mean_abs_weights = np.abs(W1).mean(axis=0)
 
     print("--- Level 1: First-Layer Feature Influence ---")
@@ -219,7 +216,8 @@ def main():
     hidden_nodes = 16
     epochs = 100
     prediction_threshold = 0.2
-    mode_advanced = False
+    learning_rate = 0.01
+    mode_advanced = True
     mode_full_data = True
     pca = PCA(n_components=2)
     out_string = 'basic_model_advanced_data'
@@ -227,6 +225,7 @@ def main():
         df, X_raw, y_raw = read_data_basic(data_input_file)
     else:
         df, X_raw, y_raw = read_data_advanced(data_input_file)
+    feature_names = list(df.columns) # in basic data feature_names = ['tenure', 'MonthlyCharges', 'TotalCharges']
 
     # Train/Test Split
     # stratify=y_raw in train_test_split: Guarantees that both y_train_t and y_test_t preserve the exact same 26.5% churn ratio
@@ -245,13 +244,11 @@ def main():
     y_test_tensor = torch.tensor(y_test, dtype=torch.float32).unsqueeze(1)
 
     if not mode_advanced:
-        layer_index = 2
         model = ChurnMLP(input_dim=X_train.shape[1], hidden_nodes=hidden_nodes)
     else:
-        layer_index = 8
         model = ImprovedChurnMLP(input_dim=X_train.shape[1], hidden_nodes=hidden_nodes)
     criterion = nn.BCEWithLogitsLoss()
-    optimizer = optim.Adam(model.parameters(), lr=0.01)
+    optimizer = optim.Adam(model.parameters(), lr=learning_rate)
 
 
     # ==========================================
@@ -286,7 +283,7 @@ def main():
     with open(data_output_name, "w") as f:
         with redirect_stdout(f):
             assess_performance(test_predictions, test_probabilities, y_test_tensor, df)
-            analyze_layers(model, layer_index)
+            analyze_layers(model, feature_names)
     plot_name = f'plot_{out_string}.png'
     do_plots(model, X_test_tensor, y_test_tensor, pca, plot_name)
 

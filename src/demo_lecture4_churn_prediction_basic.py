@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 import torch.optim as optim
+from torch.utils.data import TensorDataset, DataLoader
 import pandas as pd
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
@@ -14,7 +15,7 @@ def fix_data(df, channels_used):
     # don't use these columns, don't even try
     df = df.drop(columns=['customerID','InternetService','PaymentMethod','MultipleLines','OnlineSecurity'])
     # turn strings into numbers
-    df = df.replace({'Yes': 1, 'No': 0, 'Female': 0, 'Male': 0, 'Month-to-month': 0, 'One year': 1, 'Two year': 2, 'No internet service' : 2})
+    df = df.replace({'Yes': 1, 'No': 0, 'Female': 1, 'Male': 0, 'Month-to-month': 0, 'One year': 1, 'Two year': 2, 'No internet service' : 3})
     # Handles missing space characters:
     df = df.apply(pd.to_numeric, errors='coerce')#.fillna(0))
     # omit lines with missing entries: NaN, None, or NaT (not a time)
@@ -24,7 +25,6 @@ def fix_data(df, channels_used):
 
 def read_data(data_input_file):
 
-    channels_used = ['tenure', 'MonthlyCharges', 'TotalCharges', 'TechSupport', 'Churn']
     # Load raw tabular data from a CSV file, here treat all channels for completeness
     df_full = pd.read_csv(data_input_file)
     channels_used = ['tenure', 'MonthlyCharges', 'TotalCharges', 'Churn']
@@ -54,20 +54,21 @@ class ChurnMLP(nn.Module):
 
 def assess_performance(test_predictions, test_probabilities, y_test_tensor, df):
 
-    # Calculate classification accuracy
-    correct = (test_predictions == y_test_tensor).sum().item()
-    accuracy = correct / len(y_test_tensor)
+    # Calculate classification accuracy - item converts 1x1 to float
+    correct = (test_predictions == y_test_tensor).sum().item() # the number of correct answers
+    accuracy = correct / len(y_test_tensor)   # percentage of correct answers
 
     preds = test_predictions.squeeze()
     targets = y_test_tensor.squeeze()
 
     # Create boolean masks for each class
-    churn_mask = (targets == 1.0)
-    not_churn_mask = (targets == 0.0)
+    churn_mask = (targets == 1.0)   # creates a vector with 1 when the churn = 1 
+                                    # = all the customers who left the company
+    not_churn_mask = (targets == 0.0) # = all the customers who stayed in the company
 
     # 1. Churn Accuracy (Recall for Class 1)
-    churn_correct = (preds[churn_mask] == 1.0).sum().item()
-    churn_total = churn_mask.sum().item()
+    churn_correct = (preds[churn_mask] == 1.0).sum().item() # how many churns did the network predict?
+    churn_total = churn_mask.sum().item() # how many customers left
     churn_accuracy = churn_correct / churn_total if churn_total > 0 else 0.0
 
     # 2. Not-Churn Accuracy (Recall for Class 0 / Specificity)
@@ -100,11 +101,11 @@ def assess_performance(test_predictions, test_probabilities, y_test_tensor, df):
     # plt.legend(['test','GT'])
     # plt.show()
 
-def analyze_layers(model, layer_index):
+def analyze_layers(model):
     # W1 shape: (16, 3), W2 shape: (1, 16)
     # model.net[1] is the RELU layer
     W1 = model.net[0].weight.detach().cpu().numpy()
-    W2 = model.net[layer_index].weight.detach().numpy().squeeze()
+    W2 = model.net[-1].weight.detach().numpy().squeeze()
 
     # Calculate average absolute importance per input feature
     feature_names = ['tenure', 'MonthlyCharges', 'TotalCharges']
@@ -129,7 +130,7 @@ def analyze_layers(model, layer_index):
 def do_plots(model, X_test_tensor, y_test_tensor, pca, plot_name):
 
     # 1. Create a hook or sub-model to extract 16-D hidden layer activations
-    sub_model = nn.Sequential(*list(model.net.children())[:2]) # Keeps Linear(3,16) + ReLU
+    sub_model = nn.Sequential(*list(model.net.children())[:2]) # Keeps first Linear + ReLU
 
     model.eval()
     with torch.no_grad():
@@ -171,19 +172,19 @@ def main():
     # 1. READ IN THE DATA
     # ==========================================
 
-    #channels_used = ['tenure', 'MonthlyCharges', 'TotalCharges', 'Contract', 'PaymentMethod', 'Churn']
     hidden_nodes = 16
     epochs = 100
     prediction_threshold = 0.2
     pca = PCA(n_components=2)
-    out_string = 'basic_model'
-    df, X_raw, y_raw = read_data(data_input_file)
+    out_string = 'batches_64' # will be appended to output file names
+    batch_size = 64
 
+    df, X_raw, y_raw = read_data(data_input_file)
     # Train/Test Split
     # stratify=y_raw in train_test_split: Guarantees that both y_train_t and y_test_t preserve the exact same 26.5% churn ratio
     X_train, X_test, y_train, y_test = train_test_split(X_raw, y_raw, test_size=0.2, random_state=42, stratify=y_raw)
 
-    # Preprocessing: Scale continuous features (Z-score normalization)
+    # Preprocessing: Scale continuous features (Z-score normalization) to mean 0 sigma 1
     scaler = StandardScaler()
     X_train = scaler.fit_transform(X_train) # find scale and offset which are saved in class, and also operate on array
     X_test = scaler.transform(X_test)
@@ -195,28 +196,49 @@ def main():
     X_test_tensor = torch.tensor(X_test, dtype=torch.float32)
     y_test_tensor = torch.tensor(y_test, dtype=torch.float32).unsqueeze(1)
 
-    layer_index = 2
     model = ChurnMLP(input_dim=X_train.shape[1], hidden_nodes=hidden_nodes)
 
-    criterion = nn.BCEWithLogitsLoss()
-    optimizer = optim.Adam(model.parameters(), lr=0.01)
+    learning_rate = 0.01
+    criterion = nn.BCEWithLogitsLoss()  # loss function
+    optimizer = optim.Adam(model.parameters(), lr=learning_rate)
 
+    if batch_size>0:
+        train_dataset = TensorDataset(X_train_tensor, y_train_tensor)
 
+    # 3. Define train_loader BEFORE the epoch loop
+        train_loader = DataLoader(
+            train_dataset,
+            batch_size=64,
+            shuffle=True,   # shuffle training data every epoch
+        )
+        print(f'batch_size = {batch_size}')
     # ==========================================
     # 3. TRAINING LOOP
     # ==========================================
-    for epoch in range(epochs):
-        print(f'Epoch {epoch}')
-        model.train()
-        
-        # Forward Pass
-        y_pred = model(X_train_tensor)
-        loss = criterion(y_pred, y_train_tensor)
-        
-        # Backward Pass & Optimization
-        optimizer.zero_grad()
-        loss.backward()
-        optimizer.step()
+        for epoch in range(epochs):
+            model.train()
+            for x_batch, y_batch in train_loader:  # e.g., batch_size=64 or 128
+                optimizer.zero_grad()
+                logits = model(x_batch)
+                loss = criterion(logits, y_batch)
+                loss.backward()
+                optimizer.step()
+    else:
+        for epoch in range(epochs):
+            print(f'Epoch {epoch}')
+            model.train()
+            
+            # Forward Pass - create output tensor which also contains the weights and activations 
+            y_pred = model(X_train_tensor)
+            loss = criterion(y_pred, y_train_tensor)
+            
+            # Backward Pass & Optimization
+            optimizer.zero_grad()
+            # calculate gradients and write into model through pointers
+            loss.backward() # back propagation - calculate gradients
+            optimizer.step() # makes a little change in each weight and each bias
+
+    # now we have finished building the neural network and we can test it
 
     # ==========================================
     # 4. SEE THE RESULTS (EVALUATION / INFERENCE)
@@ -227,14 +249,14 @@ def main():
         # Get continuous probability outputs (between 0.0 and 1.0)
         test_probabilities = model(X_test_tensor)
         
-    # Convert probabilities to discrete binary predictions (0 or 1) using a 0.5 threshold
+    # Convert probabilities to discrete binary predictions (0 or 1) using a threshold
     test_predictions = (test_probabilities >= prediction_threshold).float()
 
     data_output_name = f'output_{out_string}.txt'
     with open(data_output_name, "w") as f:
         with redirect_stdout(f):
             assess_performance(test_predictions, test_probabilities, y_test_tensor, df)
-            analyze_layers(model, layer_index)
+            analyze_layers(model)
     plot_name = f'plot_{out_string}.png'
     do_plots(model, X_test_tensor, y_test_tensor, pca, plot_name)
 
