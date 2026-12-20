@@ -1,0 +1,49 @@
+The demo doesn't simulate any particular real situation. The dataset is made up for teaching: I picked the three shapes (rise-then-fall, peak, step down) to match your slides, not to imitate a real signal. But it captures a common kind of real problem: **several sensors record at the same time, a meaningful event shows up in all of them at once, and you want to measure how strong it is**, while ignoring disturbances that hit only one sensor.
+
+A few real situations have the same structure:
+
+- **Seismology.** A seismometer usually records 3 channels: north–south, east–west and vertical ground motion. An earthquake arrives as a pattern across all three channels at once, and the task is to estimate its size (magnitude). The decoys are like local noise: a truck going past or a door slamming, which may shake mostly one direction. This is probably the closest match, and real CNNs are used for exactly this.
+- **Wearables.** A smartwatch or phone has a 3-axis accelerometer (x, y, z). A fall has a typical signature across all three axes, and you might want to estimate how hard the impact was. A quick arm movement that shows up mainly on one axis plays the part of a decoy.
+- **Machine monitoring.** A 3-axis vibration sensor on a motor or bearing picks up a fault as a short impulse pattern across the axes. The goal is to estimate how severe it is, without being fooled by a bump on a single axis.
+
+The parts of the demo map onto these the same way each time:
+
+| In the demo | In real life |
+|---|---|
+| The 3 channels | Several sensors, or the axes of one sensor |
+| The hidden event | The phenomenon you care about |
+| The amplitude | Its strength: magnitude, impact force, fault severity |
+| The decoys | Artifacts that affect only one sensor |
+| The random offsets | Sensors that aren't perfectly calibrated |
+
+For the class, it might help to tell the seismometer story when you introduce the lab, since it gives students a concrete reason why combining channels matters. If you'd like, I can change the dataset generator to make the story more convincing, for example with earthquake-like waveforms and channels named N, E and Z. Students would still be working with simulated data, so it's best to say that clearly.\\
+
+CSV columns:
+
+Each CSV file has **one row per sample** (one timeline) and **386 columns**:
+
+| Column(s) | Count | What it holds |
+|---|---|---|
+| `target` | 1 | What the network should predict: the amplitude of the hidden event. It's a number from 0.2 to 2.0, or 0 if the timeline has no event. |
+| `event_start` | 1 | The time step where the event begins (0–104), or −1 if there's no event. The event lasts 24 steps, so it covers `event_start` to `event_start + 23`. **This is not an input to the network.** It's only used to shade the event in the example plots. |
+| `ch1_t000` … `ch1_t127` | 128 | Channel 1's value at each time step, from 0 to 127 |
+| `ch2_t000` … `ch2_t127` | 128 | Channel 2, same layout |
+| `ch3_t000` … `ch3_t127` | 128 | Channel 3, same layout |
+
+So the header starts like this:
+
+```
+target,event_start,ch1_t000,ch1_t001,...,ch1_t127,ch2_t000,...,ch3_t127
+```
+
+**What the data values are.** Each value is a plain number with no units, stored with 4 decimals. It's the sum of:
+- random noise
+- a constant offset for that channel in that timeline
+- the event, if there is one
+- any decoys
+
+The values in the file are not normalized. The training script normalizes them after it reads them.
+
+**Why the column order matters.** All 128 time steps of channel 1 come first, then channel 2, then channel 3. When the script reads a row, it drops `target` and `event_start` and reshapes the remaining 384 values into an array of 3 channels × 128 time steps. That's the layout PyTorch's `Conv1d` expects. If the columns were in a different order, for example time step by time step with channels mixed, that reshape would scramble the data.
+
+The **training file** has 4,000 rows and the **test file** has 1,000. Both have the same columns.
