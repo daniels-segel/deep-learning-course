@@ -1,4 +1,27 @@
-The demo doesn't simulate any particular real situation. The dataset is made up for teaching: I picked the three shapes (rise-then-fall, peak, step down) to match your slides, not to imitate a real signal. But it captures a common kind of real problem: **several sensors record at the same time, a meaningful event shows up in all of them at once, and you want to measure how strong it is**, while ignoring disturbances that hit only one sensor.
+Intro:
+
+The network is never given the three shapes. It learns the shapes themselves, from examples.
+
+**What it actually gets:** 3,400 training pairs (the rest of the training file is held out for validation). Each pair is a timeline of 3 channels × 128 values, plus one number, the true amplitude. Nobody tells it that there's an event, where it is, what it looks like, or that a decoy is a decoy.
+
+**What it has to work out:** what in the timelines the number depends on. The only pattern that predicts the amplitude every time is the three shapes appearing together, at the same time, scaled by the amplitude. To fit the data, the network has to pick up three things:
+
+1. **The shape in each channel.** A wiggle of the right size but the wrong shape doesn't predict the target, so the network learns to respond to the right shapes and not to others.
+2. **That they're simultaneous.** One shape alone (a decoy) doesn't predict the target, so the network learns to give weight to the three together.
+3. **The scale.** How strongly it responds has to grow in proportion to the amplitude.
+
+You can see it has learned the shapes from what happens with the decoys. A decoy has the same timing in its own channel and the same size range as a real event. Only the absence of the other two shapes tells them apart. If the network were just reacting to "something big in a channel", the decoys would push its predictions up. Instead, the no-event timelines are mostly predicted near 0.
+
+**Where the shapes end up:** there isn't one tidy "event kernel" inside the network. The first layer's 16 kernels are only 9 time steps long, shorter than the 24-step event. Each one picks up a piece, such as a slope in one channel or a peak in another. The later layers combine those pieces into a detector for the whole 3-channel pattern. That's why the kernels in `4_learned_kernels.png` look noisy rather than like the clean shapes in `event_shapes.png`. The knowledge is spread across many kernels and layers.
+
+For the class, the key point is: **the network learned the templates from examples, given only one number per timeline.** In the slides, you designed the kernel by hand because you knew the pattern. Here the network discovers the pattern itself, and that's the main reason to use a trained CNN instead of a hand-made filter.
+
+
+
+
+Real-life Situations:
+
+Picked the three shapes (rise-then-fall, peak, step down) to match your slides, not to imitate a real signal. It captures a common kind of real problem: **several sensors record at the same time, a meaningful event shows up in all of them at once, and you want to measure how strong it is**, while ignoring disturbances that hit only one sensor.
 
 A few real situations have the same structure:
 
@@ -17,6 +40,30 @@ The parts of the demo map onto these the same way each time:
 | The random offsets | Sensors that aren't perfectly calibrated |
 
 For the class, it might help to tell the seismometer story when you introduce the lab, since it gives students a concrete reason why combining channels matters. If you'd like, I can change the dataset generator to make the story more convincing, for example with earthquake-like waveforms and channels named N, E and Z. Students would still be working with simulated data, so it's best to say that clearly.\\
+
+Yes. In a real seismogram the same earthquake looks different on each of the three channels, so that part of the analogy holds. The reasons are physical, though, and that makes real data messier than the demo in two ways.
+
+**Why the channels differ.** An earthquake sends out several kinds of waves, and each one shakes the ground in a particular direction:
+
+- **P waves** (pressure waves) arrive first. They push and pull along the direction the wave is travelling. Waves from a distant earthquake come up from below at a steep angle, so P waves usually show up most strongly on the **vertical (Z)** channel.
+- **S waves** (shear waves) arrive later. They shake the ground side to side, across the direction of travel, so they're usually strongest on the **horizontal (N and E)** channels.
+- **Surface waves** come last. Some kinds roll the ground up and down plus back and forth, which shows on the vertical channel and one horizontal direction. Others only shake sideways.
+
+How the motion splits between the north and east channels also depends on which direction the earthquake is in. So the three channels really do record different shapes, for reasons a student can understand.
+
+**Where the demo is simpler than reality:**
+
+1. **The channels aren't in sync.** In the demo, the three shapes start at exactly the same time step. In a real earthquake, the P wave and the S wave arrive at different times, and the gap grows with distance. Seismologists actually use that gap to work out how far away the earthquake was.
+2. **The shapes aren't fixed.** In the demo, every event has exactly the same three shapes, only scaled up or down. Real waveforms change with:
+   - the earthquake's distance, depth and direction
+   - how the fault slipped
+   - the rock the waves travel through
+
+So there's no single template to match.
+
+The second point is a good argument for the lab's approach. If every event looked the same, one hand-designed kernel, like the ones in your slides, would be enough. Because real events vary, real systems learn many kernels from large sets of labeled recordings, and that's what the network in the lab does.
+
+If you want to use the seismology story in class, I'd describe the demo as "a simplified, seismometer-like problem" rather than a realistic simulation. If you'd like it closer to reality, I could change the dataset generator so channel 3's shape arrives a few time steps after channels 1 and 2, with a delay that varies from event to event. The network would then have to learn that timing relationship too, and the lab's code wouldn't need to change.
 
 CSV columns:
 

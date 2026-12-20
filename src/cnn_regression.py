@@ -326,5 +326,32 @@ fig.suptitle("Learned first-layer kernels (3 channels × 9 time steps each)")
 fig.tight_layout()
 fig.savefig(os.path.join(RESULTS_DIR, "4_learned_kernels.png"), dpi=150)
 
+# --- 6e. Where does the network look? ----------------------------------------
+# The network was never told where the event is. We measure where its answer
+# comes from: how much would the prediction change if we nudged each input
+# value? (the gradient of the output with respect to the input, "saliency")
+x = test_set.x.clone().to(device).requires_grad_(True)
+model.eval()
+model(x).sum().backward()                       # gradients for all test samples at once
+saliency = x.grad.abs().sum(dim=1).cpu()        # (samples, time): sum over the 3 channels
+saliency = torch.nn.functional.avg_pool1d(saliency.unsqueeze(1), 9, 1, 4).squeeze(1)  # smooth
+found_center = saliency.argmax(dim=1).numpy()   # time step the answer depends on most
+
+has_event = test_set.event_start >= 0
+true_center = test_set.event_start[has_event] + 12      # events are 24 steps long
+distance = np.abs(found_center[has_event] - true_center)
+print(f"\nNetwork's focus within 12 time steps of the true event: "
+      f"{np.mean(distance <= 12):.0%} of test events")
+
+fig, ax = plt.subplots(figsize=(7, 5))
+ax.scatter(test_true[has_event], distance, s=8, alpha=0.5)
+ax.axhline(12, color="gray", ls="--", label="Half an event length (12 steps)")
+ax.set_xlabel("True amplitude")
+ax.set_ylabel("Distance from the network's focus to the true event (time steps)")
+ax.set_title("Does the network look at the right place?")
+ax.legend()
+fig.tight_layout()
+fig.savefig(os.path.join(RESULTS_DIR, "5_where_the_network_looks.png"), dpi=150)
+
 print(f"\nGraphs and the best model are saved in the '{RESULTS_DIR}' folder.")
 plt.show()
