@@ -41,8 +41,8 @@ import matplotlib.pyplot as plt
 N_CHANNELS = 3          # number of channels (sensors)
 LENGTH = 128            # time steps per timeline (fixed length)
 EVENT_LEN = 24          # length of the hidden 3-channel event
-N_TRAIN = 4000
-N_TEST = 1000
+N_TRAIN = 16000
+N_TEST = 4000
 P_NO_EVENT = 0.2        # fraction of timelines that contain no event (target 0)
 NOISE_STD = 0.35        # standard deviation of the random noise
 SEED = 0                # fixed seed so every student gets the same data

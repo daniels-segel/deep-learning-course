@@ -40,7 +40,7 @@ def read_data(data_input_file):
 # 2. MODEL DEFINITION & SETUP
 # ==========================================
 class ChurnMLP(nn.Module):
-    def __init__(self, input_dim, hidden_nodes):
+    def __init__(self, input_dim: int, hidden_nodes: int):
         super().__init__()
         self.net = nn.Sequential(
             nn.Linear(input_dim, hidden_nodes),
@@ -196,7 +196,7 @@ def main():
     X_test_tensor = torch.tensor(X_test, dtype=torch.float32)
     y_test_tensor = torch.tensor(y_test, dtype=torch.float32).unsqueeze(1)
 
-    model = ChurnMLP(input_dim=X_train.shape[1], hidden_nodes=hidden_nodes)
+    model = ChurnMLP(X_train.shape[1], hidden_nodes)
 
     learning_rate = 0.01
     criterion = nn.BCEWithLogitsLoss()  # loss function
@@ -263,3 +263,20 @@ def main():
 if __name__ == "__main__":
 
     main()
+
+
+
+class MyMLP(nn.Module):
+    def __init__():
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(5, 13),
+            nn.ReLU(),
+            nn.Linear(13, 8),
+            nn.ReLU(),
+            nn.Linear(8, 1),
+        )
+        
+    def forward(self, x):
+        return self.net(x)
+

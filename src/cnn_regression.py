@@ -35,7 +35,7 @@ TEST_CSV = "data/timelines_test.csv"
 RESULTS_DIR = "results"
 N_CHANNELS = 3
 BATCH_SIZE = 64
-EPOCHS = 40
+EPOCHS = 30
 LEARNING_RATE = 1e-3
 VAL_FRACTION = 0.15     # part of the training file held out for validation
 KERNEL_SIZE = 9         # length of each convolution kernel (time steps)
@@ -127,7 +127,7 @@ class TimelineCNN(nn.Module):
       - 16 kernels ("filters"), each of shape 3 channels x 9 time steps
       - each kernel slides along the time axis; at every position it multiplies
         its 3x9 weights with the 3x9 piece of input under it and adds them up
-        (plus a bias): exactly the pattern matching from the slides
+        (plus a bias)
       - output: 16 new channels, one "match score" timeline per kernel
 
     Layers:
@@ -142,11 +142,13 @@ class TimelineCNN(nn.Module):
             nn.Conv1d(n_channels, 16, kernel_size=k, padding=pad),
             nn.BatchNorm1d(16),          # keeps activations well scaled, trains faster
             nn.ReLU(),                   # keep only positive matches
-            # Block 2: combines block-1 matches into longer, more complex patterns
+            # Block 2: each kernel looks at the 16 block-1 match timelines and responds when
+            # certain block-1 detections occur at certain distances from each other.
+            # Receptive field grows from 9 to 17 input time steps.            
             nn.Conv1d(16, 32, kernel_size=k, padding=pad),
             nn.BatchNorm1d(32),
             nn.ReLU(),
-            nn.MaxPool1d(2),             # halve the length: 128 -> 64 time steps
+            nn.MaxPool1d(2),             # halve the length: 128 -> 64 time steps, keeps the channel count unchanged
             # Block 3: each kernel now "sees" a wider stretch of the original timeline
             nn.Conv1d(32, 32, kernel_size=k, padding=pad),
             nn.BatchNorm1d(32),
@@ -177,7 +179,7 @@ print(model)
 print(f"Trainable parameters: {n_params:,}")
 
 # Loss: mean squared error, the standard loss for regression.
-loss_fn = nn.MSELoss()
+loss_fn = nn.MSELoss()  # or nn.L1Loss() or nn.HuberLoss()
 # Optimizer: Adam adapts the step size for each weight; a good default.
 optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE)
 # Lower the learning rate when the validation loss stops improving.
@@ -208,7 +210,7 @@ start = time.time()
 
 for epoch in range(1, EPOCHS + 1):
     model.train()                        # training mode
-    running = 0.0
+    running_loss = 0.0
     for xb, yb in train_loader:
         xb, yb = xb.to(device), yb.to(device)
         optimizer.zero_grad()            # 1. clear old gradients
@@ -216,8 +218,8 @@ for epoch in range(1, EPOCHS + 1):
         loss = loss_fn(pred, yb)         # 3. how wrong are we?
         loss.backward()                  # 4. backpropagation: compute gradients
         optimizer.step()                 # 5. update the weights
-        running += loss.item() * len(xb)
-    train_loss = running / len(train_set)
+        running_loss += loss.item() * len(xb)
+    train_loss = running_loss / len(train_set)
 
     val_loss, val_mae, _, _ = evaluate(val_loader)
     scheduler.step(val_loss)
